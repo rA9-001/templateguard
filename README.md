@@ -120,6 +120,12 @@ Credentials, in order: `AZURE_DEVOPS_PAT`, `AZURE_DEVOPS_TOKEN` / `SYSTEM_ACCESS
 - Runtime parameters use their defaults. A pipeline with required parameters and no defaults
   shows as BROKEN.
 
+## Releasing
+
+Bump `version` in `Cargo.toml` and push to `main`: the release workflow builds Linux, macOS and
+Windows binaries and publishes release `vX.Y.Z` automatically. Then update the default `version`
+in the pipeline templates (`templates/*.yml`) to the new tag.
+
 ## License
 
 Licensed under either of [Apache License 2.0](LICENSE-APACHE) or [MIT](LICENSE-MIT), at your option.
