@@ -1,0 +1,70 @@
+# Azure DevOps step template: before a change to a shared template repository is
+# merged, show what it does to every pipeline that uses it.
+#
+# Add it to the pull-request validation pipeline of your TEMPLATE repository:
+#
+#   resources:
+#     repositories:
+#       - repository: templateguard
+#         type: github
+#         name: rA9-001/templateguard
+#         endpoint: my-github-connection   # any GitHub service connection
+#         ref: refs/tags/v0.1.0
+#
+#   trigger: none
+#   pr: [main]          # Azure Repos: use a branch policy (build validation) instead
+#
+#   steps:
+#     - template: templates/templateguard.yml@templateguard
+#
+# Everything else (organization, project, repository, PR branches) comes from the
+# pipeline's predefined variables.
+parameters:
+  - name: failOn
+    displayName: Fail the check when a pipeline breaks, also when one changes, or never
+    type: string
+    default: breaks
+    values: [breaks, changes, never]
+  - name: scanProjects
+    displayName: "Only scan these projects (default: all projects in the organization)"
+    type: object
+    default: []
+  - name: patVariable
+    displayName: Name of a secret variable holding a PAT (when the pipeline's own token cannot see other projects)
+    type: string
+    default: ''
+  - name: args
+    type: string
+    default: ''
+  - name: version
+    type: string
+    default: v0.1.0   # keep in sync with the release; bumped by the release process
+
+steps:
+  - bash: |
+      set -euo pipefail
+      dir="$AGENT_TEMPDIRECTORY/templateguard-bin"
+      mkdir -p "$dir"
+      curl -fsSL --retry 3 https://raw.githubusercontent.com/rA9-001/templateguard/${{ parameters.version }}/scripts/install.sh -o "$dir/install.sh"
+      bash "$dir/install.sh" "$dir" "${{ parameters.version }}" > /dev/null
+      if command -v cygpath >/dev/null; then dir="$(cygpath -w "$dir")"; fi
+      echo "##vso[task.prependpath]$dir"
+    displayName: Install templateguard
+
+  - bash: |
+      scan=()
+      IFS=';' read -r -a projects <<< "$SCAN_PROJECTS"
+      for p in "${projects[@]}"; do if [ -n "$p" ]; then scan+=(--scan-project "$p"); fi; done
+      md="$AGENT_TEMPDIRECTORY/templateguard.md"
+      code=0
+      templateguard --format azure --fail-on "$FAIL_ON" --markdown-file "$md" ${scan[@]+"${scan[@]}"} $ARGS || code=$?
+      if [ -f "$md" ]; then echo "##vso[task.uploadsummary]$md"; fi
+      exit $code
+    displayName: Check pipelines that use these templates
+    env:
+      SYSTEM_ACCESSTOKEN: $(System.AccessToken)
+      FAIL_ON: ${{ parameters.failOn }}
+      SCAN_PROJECTS: ${{ join(';', parameters.scanProjects) }}
+      ARGS: ${{ parameters.args }}
+      ${{ if ne(parameters.patVariable, '') }}:
+        AZURE_DEVOPS_PAT: $(${{ parameters.patVariable }})
